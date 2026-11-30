@@ -46,7 +46,7 @@ public class ConsoleUI {
 
     public void run() {
         out.println("Appointment Tracking System - Iteration II proof of concept");
-        out.println("Today is " + today() + ". The system starts empty: import a CSV file to load data.");
+        out.println("Today is " + today() + ". Patient records are saved between runs; other data starts empty.");
         try {
             while (true) {
                 printMenu();

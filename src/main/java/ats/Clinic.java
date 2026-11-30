@@ -3,6 +3,7 @@ package ats;
 import ats.controller.AvailabilityController;
 import ats.controller.BookingController;
 import ats.controller.CsvController;
+import ats.persistence.PatientMapper;
 import ats.registry.ActivityLog;
 import ats.registry.AppointmentBook;
 import ats.registry.AvailabilityCatalog;
@@ -19,7 +20,7 @@ import java.time.Clock;
  */
 public class Clinic {
     private final Clock clock;
-    private final PatientRegistry patients = new PatientRegistry();
+    private final PatientRegistry patients;
     private final ProfessionalRegistry professionals = new ProfessionalRegistry();
     private final AvailabilityCatalog availability = new AvailabilityCatalog();
     private final AppointmentBook appointments = new AppointmentBook();
@@ -31,7 +32,16 @@ public class Clinic {
     private final CsvController csvController;
 
     public Clinic(Clock clock) {
+        this(clock, new PatientRegistry());
+    }
+
+    public Clinic(Clock clock, PatientMapper patientMapper) {
+        this(clock, new PatientRegistry(patientMapper));
+    }
+
+    private Clinic(Clock clock, PatientRegistry patients) {
         this.clock = clock;
+        this.patients = patients;
         this.activityLog = new ActivityLog(clock);
         this.bookingController = new BookingController(patients, availability, appointments, referrals, activityLog, clock);
         this.availabilityController = new AvailabilityController(professionals, availability, activityLog);
