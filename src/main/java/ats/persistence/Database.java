@@ -28,14 +28,26 @@ public final class Database {
     }
 
     public Connection openConnection() {
+        Connection connection = null;
         try {
-            return DriverManager.getConnection(jdbcUrl);
+            connection = DriverManager.getConnection(jdbcUrl);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("PRAGMA foreign_keys = ON");
+            }
+            return connection;
         } catch (SQLException e) {
+            if (connection != null) {
+                try {
+                    connection.close();
+                } catch (SQLException closeError) {
+                    e.addSuppressed(closeError);
+                }
+            }
             throw new PersistenceException("Cannot connect to SQLite database " + file, e);
         }
     }
 
-    /** Creates the patient table if this is the first application run. */
+    /** Creates the persistence schema if this is the first application run. */
     public void initializeSchema() {
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement()) {
@@ -46,6 +58,26 @@ public final class Database {
                         last_name TEXT NOT NULL,
                         telephone TEXT NOT NULL,
                         ramq_number TEXT UNIQUE
+                    )
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS healthcare_professionals (
+                        professional_id TEXT PRIMARY KEY,
+                        first_name TEXT NOT NULL,
+                        last_name TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        specialty TEXT NOT NULL
+                    )
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS availability_slots (
+                        slot_id TEXT PRIMARY KEY,
+                        professional_id TEXT NOT NULL
+                            REFERENCES healthcare_professionals(professional_id),
+                        slot_date TEXT NOT NULL,
+                        start_time TEXT NOT NULL,
+                        end_time TEXT NOT NULL,
+                        UNIQUE (professional_id, slot_date, start_time, end_time)
                     )
                     """);
         } catch (SQLException e) {

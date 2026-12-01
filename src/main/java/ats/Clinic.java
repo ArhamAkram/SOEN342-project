@@ -3,7 +3,9 @@ package ats;
 import ats.controller.AvailabilityController;
 import ats.controller.BookingController;
 import ats.controller.CsvController;
+import ats.persistence.HealthcareProfessionalMapper;
 import ats.persistence.PatientMapper;
+import ats.persistence.TimeSlotMapper;
 import ats.registry.ActivityLog;
 import ats.registry.AppointmentBook;
 import ats.registry.AvailabilityCatalog;
@@ -21,8 +23,8 @@ import java.time.Clock;
 public class Clinic {
     private final Clock clock;
     private final PatientRegistry patients;
-    private final ProfessionalRegistry professionals = new ProfessionalRegistry();
-    private final AvailabilityCatalog availability = new AvailabilityCatalog();
+    private final ProfessionalRegistry professionals;
+    private final AvailabilityCatalog availability;
     private final AppointmentBook appointments = new AppointmentBook();
     private final ReferralRegistry referrals = new ReferralRegistry();
     private final ActivityLog activityLog;
@@ -32,16 +34,26 @@ public class Clinic {
     private final CsvController csvController;
 
     public Clinic(Clock clock) {
-        this(clock, new PatientRegistry());
+        this(clock, new PatientRegistry(), new ProfessionalRegistry(), null);
     }
 
     public Clinic(Clock clock, PatientMapper patientMapper) {
-        this(clock, new PatientRegistry(patientMapper));
+        this(clock, new PatientRegistry(patientMapper), new ProfessionalRegistry(), null);
     }
 
-    private Clinic(Clock clock, PatientRegistry patients) {
+    public Clinic(Clock clock, PatientMapper patientMapper,
+                  HealthcareProfessionalMapper professionalMapper, TimeSlotMapper timeSlotMapper) {
+        this(clock, new PatientRegistry(patientMapper), new ProfessionalRegistry(professionalMapper), timeSlotMapper);
+    }
+
+    private Clinic(Clock clock, PatientRegistry patients, ProfessionalRegistry professionals,
+                   TimeSlotMapper timeSlotMapper) {
         this.clock = clock;
         this.patients = patients;
+        this.professionals = professionals;
+        this.availability = timeSlotMapper == null
+                ? new AvailabilityCatalog()
+                : new AvailabilityCatalog(timeSlotMapper, professionals);
         this.activityLog = new ActivityLog(clock);
         this.bookingController = new BookingController(patients, availability, appointments, referrals, activityLog, clock);
         this.availabilityController = new AvailabilityController(professionals, availability, activityLog);

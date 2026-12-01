@@ -2,12 +2,16 @@ package ats.registry;
 
 import ats.domain.HealthcareProfessional;
 import ats.domain.TimeSlot;
+import ats.persistence.TimeSlotMapper;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -21,7 +25,24 @@ public class AvailabilityCatalog {
             .thenComparing(s -> s.getProfessional().getFullName());
 
     private final List<TimeSlot> slots = new ArrayList<>();
+    private final TimeSlotMapper mapper;
     private int nextId = 1;
+
+    public AvailabilityCatalog() {
+        mapper = null;
+    }
+
+    public AvailabilityCatalog(TimeSlotMapper mapper, ProfessionalRegistry professionals) {
+        this.mapper = Objects.requireNonNull(mapper);
+        Map<String, HealthcareProfessional> professionalsById = new HashMap<>();
+        for (HealthcareProfessional professional : professionals.all()) {
+            professionalsById.put(professional.getProfessionalId(), professional);
+        }
+        for (TimeSlot slot : mapper.findAll(professionalsById)) {
+            slots.add(slot);
+            nextId = Math.max(nextId, numericSuffix(slot.getSlotId()) + 1);
+        }
+    }
 
     /**
      * Creates a slot. Refuses one that overlaps another slot of the same professional,
@@ -35,8 +56,12 @@ public class AvailabilityCatalog {
             throw new IllegalArgumentException("Overlaps existing slot " + clash.get().getSlotId()
                     + " (" + date + " " + clash.get().getStart() + "-" + clash.get().getEnd() + ")");
         }
-        TimeSlot slot = new TimeSlot(String.format("S%05d", nextId++), professional, date, start, end);
+        TimeSlot slot = new TimeSlot(String.format("S%05d", nextId), professional, date, start, end);
+        if (mapper != null) {
+            mapper.insert(slot);
+        }
         slots.add(slot);
+        nextId++;
         return slot;
     }
 
@@ -70,5 +95,9 @@ public class AvailabilityCatalog {
 
     public int size() {
         return slots.size();
+    }
+
+    private static int numericSuffix(String id) {
+        return Integer.parseInt(id.substring(1));
     }
 }
