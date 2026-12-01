@@ -1,9 +1,12 @@
 package ats;
 
 import ats.cli.ConsoleUI;
+import ats.persistence.ActivityLogMapper;
+import ats.persistence.AppointmentMapper;
 import ats.persistence.Database;
 import ats.persistence.HealthcareProfessionalMapper;
 import ats.persistence.PatientMapper;
+import ats.persistence.ReferralMapper;
 import ats.persistence.TimeSlotMapper;
 
 import java.io.PrintStream;
@@ -11,7 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Clock;
 
-/** Starts the command-line application with patients, professionals, and slots stored in SQLite. */
+/** Starts the command-line application with clinic data stored in SQLite. */
 public final class Main {
     private Main() {
     }
@@ -25,7 +28,10 @@ public final class Main {
                 Clock.systemDefaultZone(),
                 new PatientMapper(database),
                 new HealthcareProfessionalMapper(database),
-                new TimeSlotMapper(database));
+                new TimeSlotMapper(database),
+                new ReferralMapper(database),
+                new AppointmentMapper(database),
+                new ActivityLogMapper(database));
         new ConsoleUI(clinic, System.in, out).run();
     }
 }

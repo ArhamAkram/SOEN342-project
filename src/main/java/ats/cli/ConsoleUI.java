@@ -46,7 +46,7 @@ public class ConsoleUI {
 
     public void run() {
         out.println("Appointment Tracking System - Iteration II proof of concept");
-        out.println("Today is " + today() + ". Patients, professionals, and availability are saved between runs; "+ "appointments, referrals, and activity logs are not.");
+        out.println("Today is " + today() + ". Clinic records, appointments, referrals, and activity logs are saved between runs.");
         try {
             while (true) {
                 printMenu();
