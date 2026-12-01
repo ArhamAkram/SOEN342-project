@@ -23,6 +23,18 @@ public class Appointment {
         this.status = AppointmentStatus.REQUESTED;
     }
 
+    /** Reconstitutes an appointment from persisted state and restores slot occupancy. */
+    public static Appointment restore(String appointmentId, Patient patient, TimeSlot requestedSlot,
+                                      BookingChannel channel, Referral referral, AppointmentStatus status) {
+        Appointment appointment = new Appointment(appointmentId, patient, requestedSlot, channel, referral);
+        AppointmentStatus restoredStatus = Objects.requireNonNull(status);
+        if (restoredStatus.occupiesSlot()) {
+            requestedSlot.book(appointment);
+        }
+        appointment.status = restoredStatus;
+        return appointment;
+    }
+
     public String getAppointmentId() { return appointmentId; }
     public Patient getPatient() { return patient; }
     public TimeSlot getRequestedSlot() { return requestedSlot; }

@@ -80,6 +80,36 @@ public final class Database {
                         UNIQUE (professional_id, slot_date, start_time, end_time)
                     )
                     """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS referrals (
+                        referral_id TEXT PRIMARY KEY,
+                        patient_id TEXT NOT NULL REFERENCES patients(patient_id),
+                        specialty TEXT NOT NULL,
+                        referring_professional_name TEXT NOT NULL,
+                        clinical_reason TEXT NOT NULL,
+                        issued_date TEXT NOT NULL,
+                        status TEXT NOT NULL
+                    )
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS appointments (
+                        appointment_id TEXT PRIMARY KEY,
+                        patient_id TEXT NOT NULL REFERENCES patients(patient_id),
+                        slot_id TEXT NOT NULL REFERENCES availability_slots(slot_id),
+                        channel TEXT NOT NULL,
+                        referral_id TEXT REFERENCES referrals(referral_id),
+                        status TEXT NOT NULL
+                    )
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS activity_log (
+                        entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        timestamp TEXT NOT NULL,
+                        operation TEXT NOT NULL,
+                        outcome TEXT NOT NULL,
+                        detail TEXT NOT NULL
+                    )
+                    """);
         } catch (SQLException e) {
             throw new PersistenceException("Cannot initialize SQLite schema in " + file, e);
         }

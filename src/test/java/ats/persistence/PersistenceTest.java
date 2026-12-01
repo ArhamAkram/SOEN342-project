@@ -1,21 +1,30 @@
 package ats.persistence;
 
+import ats.Clinic;
+import ats.domain.AppointmentStatus;
+import ats.domain.BookingChannel;
 import ats.domain.HealthcareProfessional;
 import ats.domain.Patient;
+import ats.domain.ReferralStatus;
 import ats.domain.TimeSlot;
 import ats.registry.PatientRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PersistenceTest {
     @TempDir
@@ -77,5 +86,60 @@ class PersistenceTest {
         PatientRegistry secondRun = new PatientRegistry(mapper);
         assertEquals(saved.getPatientId(), secondRun.searchByName("Alex").get(0).getPatientId());
         assertEquals("P0002", secondRun.register("Jamie", "Patient", "514-555-0102", null).getPatientId());
+    }
+
+    @Test
+    void persistsReferralsAppointmentsAndActivityLogAcrossClinicRestart() {
+        Database database = new Database(temporaryDirectory.resolve("clinic-use-cases.sqlite"));
+        database.initializeSchema();
+        Clock clock = Clock.fixed(
+                LocalDateTime.of(2026, 12, 1, 8, 0).toInstant(ZoneOffset.UTC),
+                ZoneOffset.UTC);
+
+        Clinic firstRun = persistentClinic(database, clock);
+        Patient patient = firstRun.booking().registerPatient("Alex", "Patient", "514-555-0101", null);
+        HealthcareProfessional professional = firstRun.availability()
+                .registerProfessional("Sam", "Doctor", "Dr.", "Cardiology");
+        TimeSlot slot = firstRun.getAvailability().addSlot(professional,
+                LocalDate.of(2026, 12, 2), LocalTime.of(9, 0), LocalTime.of(9, 30));
+        var referral = firstRun.booking().recordReferral(
+                patient.getPatientId(), "Cardiology", "Dr. Referrer", "Consultation needed");
+        referral.setStatus(ReferralStatus.ACCEPTED);
+        firstRun.getReferrals().update(referral);
+        var appointment = firstRun.booking().requestAppointment(
+                patient.getPatientId(), slot.getSlotId(), BookingChannel.PHONE);
+        firstRun.booking().confirmAppointment(appointment.getAppointmentId());
+
+        Clinic secondRun = persistentClinic(database, clock);
+        var loadedReferral = secondRun.getReferrals().all().get(0);
+        var loadedAppointment = secondRun.getAppointments()
+                .findById(appointment.getAppointmentId()).orElseThrow();
+        var loadedSlot = secondRun.getAvailability().findById(slot.getSlotId()).orElseThrow();
+
+        assertEquals(ReferralStatus.ACCEPTED, loadedReferral.getStatus());
+        assertEquals(patient.getPatientId(), loadedReferral.getPatient().getPatientId());
+        assertEquals(AppointmentStatus.CONFIRMED, loadedAppointment.getStatus());
+        assertSame(loadedReferral, loadedAppointment.getReferral());
+        assertTrue(loadedSlot.isBooked());
+        assertTrue(secondRun.getActivityLog().entries().stream()
+                .anyMatch(entry -> entry.operation().equals("confirmAppointment")));
+
+        secondRun.booking().cancelAppointment(appointment.getAppointmentId());
+        Clinic thirdRun = persistentClinic(database, clock);
+        assertEquals(AppointmentStatus.CANCELLED, thirdRun.getAppointments()
+                .findById(appointment.getAppointmentId()).orElseThrow().getStatus());
+        assertFalse(thirdRun.getAvailability().findById(slot.getSlotId()).orElseThrow().isBooked());
+        assertTrue(thirdRun.getActivityLog().entries().stream()
+                .anyMatch(entry -> entry.operation().equals("cancelAppointment")));
+    }
+
+    private static Clinic persistentClinic(Database database, Clock clock) {
+        return new Clinic(clock,
+                new PatientMapper(database),
+                new HealthcareProfessionalMapper(database),
+                new TimeSlotMapper(database),
+                new ReferralMapper(database),
+                new AppointmentMapper(database),
+                new ActivityLogMapper(database));
     }
 }
