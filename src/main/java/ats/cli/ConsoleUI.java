@@ -1,20 +1,5 @@
 package ats.cli;
 
-import ats.Clinic;
-import ats.controller.AvailabilityResult;
-import ats.controller.BookingException;
-import ats.controller.FailureReason;
-import ats.csv.ImportResult;
-import ats.domain.Appointment;
-import ats.domain.BookingChannel;
-import ats.domain.HealthcareProfessional;
-import ats.domain.Patient;
-import ats.domain.TimeSlot;
-import ats.domain.recurrence.MonthlyByDatePattern;
-import ats.domain.recurrence.MonthlyByWeekdayPattern;
-import ats.domain.recurrence.RecurrencePattern;
-import ats.domain.recurrence.WeeklyPattern;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
@@ -29,6 +14,21 @@ import java.util.Locale;
 import java.util.NoSuchElementException;
 import java.util.Scanner;
 import java.util.Set;
+
+import ats.Clinic;
+import ats.controller.AvailabilityResult;
+import ats.controller.BookingException;
+import ats.controller.FailureReason;
+import ats.csv.ImportResult;
+import ats.domain.Appointment;
+import ats.domain.BookingChannel;
+import ats.domain.HealthcareProfessional;
+import ats.domain.Patient;
+import ats.domain.TimeSlot;
+import ats.domain.recurrence.MonthlyByDatePattern;
+import ats.domain.recurrence.MonthlyByWeekdayPattern;
+import ats.domain.recurrence.RecurrencePattern;
+import ats.domain.recurrence.WeeklyPattern;
 
 /** Command-line interface (CON-01). It only reads input, calls controllers and prints results. */
 public class ConsoleUI {
@@ -46,7 +46,7 @@ public class ConsoleUI {
 
     public void run() {
         out.println("Appointment Tracking System - Iteration II proof of concept");
-        out.println("Today is " + today() + ". Patient records are saved between runs; other data starts empty.");
+        out.println("Today is " + today() + ". Patients, professionals, and availability are saved between runs; "+ "appointments, referrals, and activity logs are not.");
         try {
             while (true) {
                 printMenu();
