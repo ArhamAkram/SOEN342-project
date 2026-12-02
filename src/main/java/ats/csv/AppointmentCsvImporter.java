@@ -79,6 +79,7 @@ public class AppointmentCsvImporter {
                 }
                 Appointment appointment = appointments.create(patient, slot, BookingChannel.PHONE, null);
                 appointment.confirm();
+                appointments.update(appointment);
                 result.imported();
             } catch (DateTimeParseException e) {
                 result.skipped(lineNumber, "bad date or time (" + e.getParsedString() + ")");

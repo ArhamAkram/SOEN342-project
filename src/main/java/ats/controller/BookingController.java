@@ -108,10 +108,12 @@ public class BookingController {
             verifyBookable(appointment.getPatient(), appointment.getRequestedSlot());
         } catch (BookingException e) {
             appointment.cancel(); // REQUESTED -> CANCELLED; it held no slot, so none is released
+            appointments.update(appointment);
             log.failure("confirmAppointment", e.getReason().contractName() + ": " + e.getMessage());
             throw e;
         }
         appointment.confirm();
+        appointments.update(appointment);
         log.success("confirmAppointment", appointmentId + " booked " + appointment.getRequestedSlot().getSlotId());
         return appointment;
     }
@@ -125,6 +127,7 @@ public class BookingController {
                 .orElseThrow(() -> new BookingException(FailureReason.APPOINTMENT_NOT_FOUND, "No appointment " + appointmentId));
         try {
             boolean released = appointment.cancel();
+            appointments.update(appointment);
             log.success("cancelAppointment", appointmentId + (released ? " released " + appointment.getRequestedSlot().getSlotId() : ""));
             return released;
         } catch (IllegalStateException e) {

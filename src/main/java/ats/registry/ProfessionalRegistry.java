@@ -1,24 +1,43 @@
 package ats.registry;
 
 import ats.domain.HealthcareProfessional;
+import ats.persistence.HealthcareProfessionalMapper;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 
 /** In-memory store of healthcare professionals (FR-05, FR-06). */
 public class ProfessionalRegistry {
     private final List<HealthcareProfessional> professionals = new ArrayList<>();
+    private final HealthcareProfessionalMapper mapper;
     private int nextId = 1;
+
+    public ProfessionalRegistry() {
+        mapper = null;
+    }
+
+    public ProfessionalRegistry(HealthcareProfessionalMapper mapper) {
+        this.mapper = Objects.requireNonNull(mapper);
+        for (HealthcareProfessional professional : mapper.findAll()) {
+            professionals.add(professional);
+            nextId = Math.max(nextId, numericSuffix(professional.getProfessionalId()) + 1);
+        }
+    }
 
     /** Returns the professional with this name, creating them if they are new (used by CSV import). */
     public HealthcareProfessional findOrCreate(String firstName, String lastName, String title, String specialty) {
         return findByName(firstName, lastName).orElseGet(() -> {
             HealthcareProfessional p = new HealthcareProfessional(
-                    String.format("H%03d", nextId++), firstName, lastName, title, specialty);
+                    String.format("H%03d", nextId), firstName, lastName, title, specialty);
+            if (mapper != null) {
+                mapper.insert(p);
+            }
             professionals.add(p);
+            nextId++;
             return p;
         });
     }
@@ -48,5 +67,9 @@ public class ProfessionalRegistry {
 
     public List<HealthcareProfessional> all() {
         return Collections.unmodifiableList(professionals);
+    }
+
+    private static int numericSuffix(String id) {
+        return Integer.parseInt(id.substring(1));
     }
 }

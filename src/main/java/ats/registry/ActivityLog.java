@@ -1,5 +1,7 @@
 package ats.registry;
 
+import ats.persistence.ActivityLogMapper;
+
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -16,18 +18,34 @@ public class ActivityLog {
     }
 
     private final Clock clock;
+    private final ActivityLogMapper mapper;
     private final List<Entry> entries = new ArrayList<>();
 
     public ActivityLog(Clock clock) {
+        this(clock, null);
+    }
+
+    public ActivityLog(Clock clock, ActivityLogMapper mapper) {
         this.clock = clock;
+        this.mapper = mapper;
+        if (mapper != null) {
+            entries.addAll(mapper.findAll());
+        }
     }
 
     public void success(String operation, String detail) {
-        entries.add(new Entry(LocalDateTime.now(clock), operation, "Success", detail));
+        add(new Entry(LocalDateTime.now(clock), operation, "Success", detail));
     }
 
     public void failure(String operation, String reason) {
-        entries.add(new Entry(LocalDateTime.now(clock), operation, "Failure", reason));
+        add(new Entry(LocalDateTime.now(clock), operation, "Failure", reason));
+    }
+
+    private void add(Entry entry) {
+        if (mapper != null) {
+            mapper.insert(entry);
+        }
+        entries.add(entry);
     }
 
     public List<Entry> entries() {

@@ -37,9 +37,10 @@ mkdir -p out && javac -encoding UTF-8 -d out $(find src/main/java -name '*.java'
 java -cp out ats.Main
 ```
 
-The system starts empty. Use menu option **1** with `data/availability.csv`,
-then option **2** with `data/appointments.csv`, to load the sample data.
-Nothing is saved between runs.
+Patients, professionals, availability, referrals, appointments, and activity
+log entries are saved in `data/clinic.sqlite`. On a fresh database, use menu option **1** with
+`data/availability.csv`, then option **2** with `data/appointments.csv`, to load
+the sample data.
 
 | Menu option | Feature (Iteration II PoC) |
 |---|---|
