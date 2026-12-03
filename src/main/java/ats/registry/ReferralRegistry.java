@@ -1,5 +1,6 @@
 package ats.registry;
 
+import ats.domain.HealthcareProfessional;
 import ats.domain.Patient;
 import ats.domain.Referral;
 import ats.persistence.ReferralMapper;
@@ -24,19 +25,33 @@ public class ReferralRegistry {
     }
 
     public ReferralRegistry(ReferralMapper mapper, PatientRegistry patients) {
+        this(mapper, patients, new ProfessionalRegistry());
+    }
+
+    public ReferralRegistry(ReferralMapper mapper, PatientRegistry patients, ProfessionalRegistry professionals) {
         this.mapper = Objects.requireNonNull(mapper);
+        Map<String, HealthcareProfessional> professionalsById = new HashMap<>();
+        for (HealthcareProfessional professional : professionals.all()) {
+            professionalsById.put(professional.getProfessionalId(), professional);
+        }
         Map<String, Patient> patientsById = new HashMap<>();
         for (Patient patient : patients.all()) {
             patientsById.put(patient.getPatientId(), patient);
         }
-        for (Referral referral : mapper.findAll(patientsById)) {
+        for (Referral referral : mapper.findAll(patientsById, professionalsById)) {
             referrals.add(referral);
             nextId = Math.max(nextId, numericSuffix(referral.getReferralId()) + 1);
         }
     }
 
     public Referral record(Patient patient, String specialty, String referringProfessionalName, String clinicalReason, LocalDate issuedDate) {
-        Referral referral = new Referral(String.format("R%04d", nextId), patient, specialty,
+        return record(patient, specialty, null, referringProfessionalName, clinicalReason, issuedDate);
+    }
+
+    /** Records a referral to a specialty, to a named professional, or both. */
+    public Referral record(Patient patient, String specialty, HealthcareProfessional requestedProfessional,
+                           String referringProfessionalName, String clinicalReason, LocalDate issuedDate) {
+        Referral referral = new Referral(String.format("R%04d", nextId), patient, specialty, requestedProfessional,
                 referringProfessionalName, clinicalReason, issuedDate);
         if (mapper != null) {
             mapper.insert(referral);
@@ -54,6 +69,11 @@ public class ReferralRegistry {
 
     public Optional<Referral> findValid(Patient patient, String specialty, LocalDate onDate) {
         return referrals.stream().filter(r -> r.isValidFor(patient, specialty, onDate)).findFirst();
+    }
+
+    /** The valid referral, if any, that lets this patient see this professional on that date. */
+    public Optional<Referral> findValid(Patient patient, HealthcareProfessional professional, LocalDate onDate) {
+        return referrals.stream().filter(r -> r.isValidFor(patient, professional, onDate)).findFirst();
     }
 
     public List<Referral> all() {

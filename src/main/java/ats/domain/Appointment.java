@@ -12,9 +12,17 @@ public class Appointment {
     private final TimeSlot requestedSlot;
     private final BookingChannel channel;
     private final Referral referral; // null when no referral was needed
+    private final ServiceType serviceType;
     private AppointmentStatus status;
+    private String additionalNotes; // free text recorded when the appointment is completed (Iteration III)
 
     public Appointment(String appointmentId, Patient patient, TimeSlot requestedSlot, BookingChannel channel, Referral referral) {
+        this(appointmentId, patient, requestedSlot, channel, referral, ServiceType.GENERAL_CONSULTATION);
+    }
+
+    public Appointment(String appointmentId, Patient patient, TimeSlot requestedSlot, BookingChannel channel,
+                       Referral referral, ServiceType serviceType) {
+        this.serviceType = Objects.requireNonNull(serviceType);
         this.appointmentId = Objects.requireNonNull(appointmentId);
         this.patient = Objects.requireNonNull(patient);
         this.requestedSlot = Objects.requireNonNull(requestedSlot);
@@ -26,7 +34,16 @@ public class Appointment {
     /** Reconstitutes an appointment from persisted state and restores slot occupancy. */
     public static Appointment restore(String appointmentId, Patient patient, TimeSlot requestedSlot,
                                       BookingChannel channel, Referral referral, AppointmentStatus status) {
-        Appointment appointment = new Appointment(appointmentId, patient, requestedSlot, channel, referral);
+        return restore(appointmentId, patient, requestedSlot, channel, referral, status,
+                ServiceType.GENERAL_CONSULTATION, null);
+    }
+
+    /** Reconstitutes an appointment with its service type and completion notes. */
+    public static Appointment restore(String appointmentId, Patient patient, TimeSlot requestedSlot,
+                                      BookingChannel channel, Referral referral, AppointmentStatus status,
+                                      ServiceType serviceType, String additionalNotes) {
+        Appointment appointment = new Appointment(appointmentId, patient, requestedSlot, channel, referral, serviceType);
+        appointment.additionalNotes = additionalNotes;
         AppointmentStatus restoredStatus = Objects.requireNonNull(status);
         if (restoredStatus.occupiesSlot()) {
             requestedSlot.book(appointment);
@@ -41,7 +58,9 @@ public class Appointment {
     public HealthcareProfessional getProfessional() { return requestedSlot.getProfessional(); }
     public BookingChannel getChannel() { return channel; }
     public Referral getReferral() { return referral; }
+    public ServiceType getServiceType() { return serviceType; }
     public AppointmentStatus getStatus() { return status; }
+    public String getAdditionalNotes() { return additionalNotes; }
 
     /** REQUESTED -> CONFIRMED, booking the requested slot (contract CO-02-4, success). */
     public void confirm() {
@@ -50,6 +69,35 @@ public class Appointment {
         }
         requestedSlot.book(this);
         status = AppointmentStatus.CONFIRMED;
+    }
+
+    /** CONFIRMED -> CHECKED_IN: the patient has arrived (UC-05). */
+    public void checkIn() {
+        requireStatus(AppointmentStatus.CONFIRMED, "checked in");
+        status = AppointmentStatus.CHECKED_IN;
+    }
+
+    /** CHECKED_IN -> IN_CONSULTATION (UC-06). */
+    public void startConsultation() {
+        requireStatus(AppointmentStatus.CHECKED_IN, "started");
+        status = AppointmentStatus.IN_CONSULTATION;
+    }
+
+    /**
+     * IN_CONSULTATION -> COMPLETED (UC-06). Since Iteration III, fees, invoices and
+     * prescriptions are not tracked; anything of that kind goes in the free-text notes.
+     */
+    public void complete(String notes) {
+        requireStatus(AppointmentStatus.IN_CONSULTATION, "completed");
+        additionalNotes = (notes == null || notes.isBlank()) ? null : notes.trim();
+        status = AppointmentStatus.COMPLETED;
+    }
+
+    private void requireStatus(AppointmentStatus expected, String action) {
+        if (status != expected) {
+            throw new IllegalStateException("Appointment " + appointmentId + " cannot be " + action
+                    + ": it is " + status + ", not " + expected);
+        }
     }
 
     /**
@@ -75,6 +123,6 @@ public class Appointment {
     public String toString() {
         return appointmentId + " " + status + " " + patient.getFullName() + " with " + getProfessional().getFullName()
                 + " on " + requestedSlot.getDate() + " " + requestedSlot.getStart() + "-" + requestedSlot.getEnd()
-                + " (" + channel + ")";
+                + " (" + channel + ", " + serviceType.getName() + ")";
     }
 }

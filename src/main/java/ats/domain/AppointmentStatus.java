@@ -2,7 +2,7 @@ package ats.domain;
 
 /**
  * Appointment statuses (Iteration I, assumption A7.1).
- * A REQUESTED appointment holds no slot; only CONFIRMED (and later) statuses occupy one.
+ * A REQUESTED appointment holds no slot; CONFIRMED and the statuses that follow it occupy one.
  */
 public enum AppointmentStatus {
     REQUESTED,
@@ -13,8 +13,13 @@ public enum AppointmentStatus {
     CANCELLED,
     NO_SHOW;
 
-    /** True for statuses that occupy a time slot (A2 rule 2). */
+    /** True once the appointment has been confirmed and was not cancelled or missed. */
+    public boolean isBooked() {
+        return this == CONFIRMED || this == CHECKED_IN || this == IN_CONSULTATION || this == COMPLETED;
+    }
+
+    /** True for statuses that occupy a time slot (A2 rule 2): the same as being booked. */
     public boolean occupiesSlot() {
-        return this == CONFIRMED || this == CHECKED_IN || this == IN_CONSULTATION;
+        return isBooked();
     }
 }

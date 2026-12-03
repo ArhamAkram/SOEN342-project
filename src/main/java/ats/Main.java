@@ -7,7 +7,10 @@ import ats.persistence.Database;
 import ats.persistence.HealthcareProfessionalMapper;
 import ats.persistence.PatientMapper;
 import ats.persistence.ReferralMapper;
+import ats.persistence.ResourceAllocationMapper;
+import ats.persistence.ResourceCatalogMapper;
 import ats.persistence.TimeSlotMapper;
+import ats.persistence.WaitingListMapper;
 
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -31,7 +34,10 @@ public final class Main {
                 new TimeSlotMapper(database),
                 new ReferralMapper(database),
                 new AppointmentMapper(database),
-                new ActivityLogMapper(database));
+                new ActivityLogMapper(database),
+                new ResourceCatalogMapper(database),
+                new ResourceAllocationMapper(database),
+                new WaitingListMapper(database));
         new ConsoleUI(clinic, System.in, out).run();
     }
 }

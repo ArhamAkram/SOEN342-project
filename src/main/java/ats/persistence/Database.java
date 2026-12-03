@@ -47,6 +47,22 @@ public final class Database {
         }
     }
 
+    /** Adds a column to a table created by an earlier version of the application. */
+    private static void addColumnIfMissing(Connection connection, String table, String column, String definition)
+            throws SQLException {
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet columns = statement.executeQuery("PRAGMA table_info(" + table + ")")) {
+            while (columns.next()) {
+                if (column.equalsIgnoreCase(columns.getString("name"))) {
+                    return;
+                }
+            }
+        }
+        try (Statement statement = connection.createStatement()) {
+            statement.executeUpdate("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+        }
+    }
+
     /** Creates the persistence schema if this is the first application run. */
     public void initializeSchema() {
         try (Connection connection = openConnection();
@@ -88,7 +104,9 @@ public final class Database {
                         referring_professional_name TEXT NOT NULL,
                         clinical_reason TEXT NOT NULL,
                         issued_date TEXT NOT NULL,
-                        status TEXT NOT NULL
+                        status TEXT NOT NULL,
+                        requested_professional_id TEXT
+                            REFERENCES healthcare_professionals(professional_id)
                     )
                     """);
             statement.executeUpdate("""
@@ -98,7 +116,77 @@ public final class Database {
                         slot_id TEXT NOT NULL REFERENCES availability_slots(slot_id),
                         channel TEXT NOT NULL,
                         referral_id TEXT REFERENCES referrals(referral_id),
-                        status TEXT NOT NULL
+                        status TEXT NOT NULL,
+                        service_code TEXT NOT NULL DEFAULT 'CONSULT',
+                        additional_notes TEXT
+                    )
+                    """);
+            // Databases created by the Iteration II version lack the Iteration III columns.
+            addColumnIfMissing(connection, "referrals", "requested_professional_id",
+                    "TEXT REFERENCES healthcare_professionals(professional_id)");
+            addColumnIfMissing(connection, "appointments", "service_code", "TEXT NOT NULL DEFAULT 'CONSULT'");
+            addColumnIfMissing(connection, "appointments", "additional_notes", "TEXT");
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS resource_types (
+                        type_code TEXT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        kind TEXT NOT NULL CHECK (kind IN ('ROOM', 'EQUIPMENT', 'ROLE')),
+                        capacity INTEGER NOT NULL DEFAULT 0
+                    )
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS resources (
+                        resource_id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        type_code TEXT NOT NULL REFERENCES resource_types(type_code)
+                    )
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS service_types (
+                        service_code TEXT PRIMARY KEY,
+                        name TEXT NOT NULL
+                    )
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS resource_requirements (
+                        service_code TEXT NOT NULL REFERENCES service_types(service_code),
+                        type_code TEXT NOT NULL REFERENCES resource_types(type_code),
+                        quantity INTEGER NOT NULL CHECK (quantity >= 1),
+                        PRIMARY KEY (service_code, type_code)
+                    )
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS resource_allocations (
+                        allocation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        appointment_id TEXT NOT NULL REFERENCES appointments(appointment_id),
+                        type_code TEXT NOT NULL REFERENCES resource_types(type_code),
+                        resource_id TEXT REFERENCES resources(resource_id),
+                        quantity INTEGER NOT NULL CHECK (quantity >= 1)
+                    )
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS waiting_list_entries (
+                        entry_id TEXT PRIMARY KEY,
+                        patient_id TEXT NOT NULL REFERENCES patients(patient_id),
+                        professional_id TEXT REFERENCES healthcare_professionals(professional_id),
+                        specialty TEXT,
+                        earliest_date TEXT,
+                        latest_date TEXT,
+                        priority INTEGER NOT NULL CHECK (priority >= 1),
+                        requested_on TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        removal_reason TEXT,
+                        CHECK ((professional_id IS NULL) <> (specialty IS NULL))
+                    )
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS slot_offers (
+                        offer_id TEXT PRIMARY KEY,
+                        entry_id TEXT NOT NULL REFERENCES waiting_list_entries(entry_id),
+                        slot_id TEXT NOT NULL REFERENCES availability_slots(slot_id),
+                        offered_at TEXT NOT NULL,
+                        outcome TEXT NOT NULL,
+                        appointment_id TEXT REFERENCES appointments(appointment_id)
                     )
                     """);
             statement.executeUpdate("""
