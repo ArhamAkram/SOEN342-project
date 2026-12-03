@@ -133,6 +133,90 @@ class PersistenceTest {
                 .anyMatch(entry -> entry.operation().equals("cancelAppointment")));
     }
 
+    @Test
+    void persistsServicesResourcesNotesAndWaitingListAcrossClinicRestart() {
+        Database database = new Database(temporaryDirectory.resolve("clinic-iteration-3.sqlite"));
+        database.initializeSchema();
+        database.initializeSchema(); // running it twice must be harmless
+        Clock clock = Clock.fixed(
+                LocalDateTime.of(2026, 12, 1, 8, 0).toInstant(ZoneOffset.UTC),
+                ZoneOffset.UTC);
+
+        Clinic firstRun = persistentClinic(database, clock);
+        Patient alex = firstRun.booking().registerPatient("Alex", "Patient", "514-555-0101", null);
+        Patient jamie = firstRun.booking().registerPatient("Jamie", "Waiting", "514-555-0102", null);
+        HealthcareProfessional doctor = firstRun.availability()
+                .registerProfessional("Sam", "Doctor", "Dr.", "Family Medicine");
+        HealthcareProfessional cardiologist = firstRun.availability()
+                .registerProfessional("Kim", "Heart", "Dr.", "Cardiology");
+        TimeSlot slot = firstRun.getAvailability().addSlot(doctor,
+                LocalDate.of(2026, 12, 2), LocalTime.of(9, 0), LocalTime.of(9, 30));
+        var referral = firstRun.booking().recordReferralToProfessional(
+                alex.getPatientId(), cardiologist.getProfessionalId(), "Dr. Referrer", "Second opinion");
+        var appointment = firstRun.booking().requestAppointment(
+                alex.getPatientId(), slot.getSlotId(), BookingChannel.PHONE, "MINOR-PROC");
+        firstRun.booking().confirmAppointment(appointment.getAppointmentId());
+        var entry = firstRun.waitingList().addToWaitingList(
+                jamie.getPatientId(), doctor.getProfessionalId(), null, null, LocalDate.of(2026, 12, 31), 2);
+        firstRun.visits().registerArrival(appointment.getAppointmentId());
+        firstRun.visits().startConsultation(appointment.getAppointmentId());
+        firstRun.visits().completeAppointment(appointment.getAppointmentId(), "Paid 40 $ for the form.");
+
+        Clinic secondRun = persistentClinic(database, clock);
+        var loaded = secondRun.getAppointments().findById(appointment.getAppointmentId()).orElseThrow();
+        assertEquals(AppointmentStatus.COMPLETED, loaded.getStatus());
+        assertEquals("MINOR-PROC", loaded.getServiceType().getCode());
+        assertEquals(2, loaded.getServiceType().getRequirements().size());
+        assertEquals("Paid 40 $ for the form.", loaded.getAdditionalNotes());
+        assertEquals(2, secondRun.getResourceSchedule().forAppointment(loaded).size());
+        assertEquals(4, secondRun.getResourceCatalog().serviceTypes().size());
+        assertEquals(4, secondRun.getResourceCatalog().resources().size());
+        var loadedReferral = secondRun.getReferrals().all().stream()
+                .filter(r -> r.getReferralId().equals(referral.getReferralId())).findFirst().orElseThrow();
+        assertEquals(cardiologist.getProfessionalId(), loadedReferral.getRequestedProfessional().getProfessionalId());
+        var loadedEntry = secondRun.getWaitingList().findById(entry.getEntryId()).orElseThrow();
+        assertEquals(2, loadedEntry.getPriority());
+        assertEquals(LocalDate.of(2026, 12, 31), loadedEntry.getLatestDate());
+        assertSame(secondRun.getProfessionals().findById(doctor.getProfessionalId()).orElseThrow(),
+                loadedEntry.getProfessional());
+
+        secondRun.waitingList().changePriority(entry.getEntryId(), 1);
+        secondRun.waitingList().recordOfferOutcome(entry.getEntryId(), slot.getSlotId(),
+                ats.domain.OfferOutcome.NO_ANSWER);
+        secondRun.waitingList().removeFromWaitingList(entry.getEntryId(), ats.domain.RemovalReason.PATIENT_REQUEST);
+
+        Clinic thirdRun = persistentClinic(database, clock);
+        var removed = thirdRun.getWaitingList().findById(entry.getEntryId()).orElseThrow();
+        assertEquals(1, removed.getPriority());
+        assertEquals(ats.domain.WaitlistStatus.REMOVED, removed.getStatus());
+        assertEquals(ats.domain.RemovalReason.PATIENT_REQUEST, removed.getRemovalReason());
+        assertEquals(1, thirdRun.getWaitingList().offers().size());
+        assertEquals(4, thirdRun.getResourceCatalog().serviceTypes().size(), "the catalog is saved only once");
+    }
+
+    @Test
+    void cancellingReleasesPersistedResourceAllocations() {
+        Database database = new Database(temporaryDirectory.resolve("clinic-release.sqlite"));
+        database.initializeSchema();
+        Clock clock = Clock.fixed(
+                LocalDateTime.of(2026, 12, 1, 8, 0).toInstant(ZoneOffset.UTC),
+                ZoneOffset.UTC);
+        Clinic firstRun = persistentClinic(database, clock);
+        Patient alex = firstRun.booking().registerPatient("Alex", "Patient", "514-555-0101", null);
+        HealthcareProfessional doctor = firstRun.availability()
+                .registerProfessional("Sam", "Doctor", "Dr.", "Family Medicine");
+        TimeSlot slot = firstRun.getAvailability().addSlot(doctor,
+                LocalDate.of(2026, 12, 2), LocalTime.of(9, 0), LocalTime.of(9, 30));
+        var appointment = firstRun.booking().requestAppointment(
+                alex.getPatientId(), slot.getSlotId(), BookingChannel.PHONE, "ECG");
+        firstRun.booking().confirmAppointment(appointment.getAppointmentId());
+        assertEquals(1, persistentClinic(database, clock).getResourceSchedule().all().size());
+
+        firstRun.booking().cancelAppointment(appointment.getAppointmentId());
+
+        assertTrue(persistentClinic(database, clock).getResourceSchedule().all().isEmpty());
+    }
+
     private static Clinic persistentClinic(Database database, Clock clock) {
         return new Clinic(clock,
                 new PatientMapper(database),
@@ -140,6 +224,9 @@ class PersistenceTest {
                 new TimeSlotMapper(database),
                 new ReferralMapper(database),
                 new AppointmentMapper(database),
-                new ActivityLogMapper(database));
+                new ActivityLogMapper(database),
+                new ResourceCatalogMapper(database),
+                new ResourceAllocationMapper(database),
+                new WaitingListMapper(database));
     }
 }

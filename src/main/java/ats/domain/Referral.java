@@ -10,7 +10,8 @@ import java.util.Objects;
 public class Referral {
     private final String referralId;
     private final Patient patient;
-    private final String requestedSpecialty;
+    private final String requestedSpecialty;                    // at least one of specialty / professional is set
+    private final HealthcareProfessional requestedProfessional; // optional: a referral to one named professional
     private final String referringProfessionalName;
     private final String clinicalReason;
     private final LocalDate issuedDate;
@@ -19,12 +20,31 @@ public class Referral {
 
     public Referral(String referralId, Patient patient, String requestedSpecialty, String referringProfessionalName,
                     String clinicalReason, LocalDate issuedDate) {
+        this(referralId, patient, requestedSpecialty, null, referringProfessionalName, clinicalReason, issuedDate);
+    }
+
+    /**
+     * @param requestedSpecialty    the specialty referred to, or null when a professional is named
+     * @param requestedProfessional the professional referred to, or null when only a specialty is named
+     */
+    public Referral(String referralId, Patient patient, String requestedSpecialty,
+                    HealthcareProfessional requestedProfessional, String referringProfessionalName,
+                    String clinicalReason, LocalDate issuedDate) {
         if (clinicalReason == null || clinicalReason.isBlank()) {
             throw new IllegalArgumentException("A referral needs a clinical reason");
         }
+        if (referringProfessionalName == null || referringProfessionalName.isBlank()) {
+            throw new IllegalArgumentException("A referral must identify the referring professional");
+        }
+        boolean hasSpecialty = requestedSpecialty != null && !requestedSpecialty.isBlank();
+        if (!hasSpecialty && requestedProfessional == null) {
+            throw new IllegalArgumentException("A referral must identify a requested specialty or professional");
+        }
         this.referralId = Objects.requireNonNull(referralId);
         this.patient = Objects.requireNonNull(patient);
-        this.requestedSpecialty = requestedSpecialty.trim();
+        this.requestedProfessional = requestedProfessional;
+        // A referral to a named professional is also a referral to that professional's specialty.
+        this.requestedSpecialty = hasSpecialty ? requestedSpecialty.trim() : requestedProfessional.getSpecialty();
         this.referringProfessionalName = referringProfessionalName.trim();
         this.clinicalReason = clinicalReason.trim();
         this.issuedDate = Objects.requireNonNull(issuedDate);
@@ -35,6 +55,7 @@ public class Referral {
     public String getReferralId() { return referralId; }
     public Patient getPatient() { return patient; }
     public String getRequestedSpecialty() { return requestedSpecialty; }
+    public HealthcareProfessional getRequestedProfessional() { return requestedProfessional; }
     public String getReferringProfessionalName() { return referringProfessionalName; }
     public String getClinicalReason() { return clinicalReason; }
     public LocalDate getIssuedDate() { return issuedDate; }
@@ -51,8 +72,16 @@ public class Referral {
                 && requestedSpecialty.equalsIgnoreCase(specialty);
     }
 
+    /** As above, and a referral that names a professional is valid only for that professional. */
+    public boolean isValidFor(Patient p, HealthcareProfessional professional, LocalDate onDate) {
+        return isValidFor(p, professional.getSpecialty(), onDate)
+                && (requestedProfessional == null || requestedProfessional == professional);
+    }
+
     @Override
     public String toString() {
-        return referralId + " " + patient.getFullName() + " -> " + requestedSpecialty + " (" + status + ", expires " + expiryDate + ")";
+        return referralId + " " + patient.getFullName() + " -> "
+                + (requestedProfessional != null ? requestedProfessional.getFullName() + ", " : "") + requestedSpecialty
+                + " (" + status + ", expires " + expiryDate + ")";
     }
 }

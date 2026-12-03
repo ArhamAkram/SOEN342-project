@@ -1,5 +1,6 @@
 package ats.persistence;
 
+import ats.domain.HealthcareProfessional;
 import ats.domain.Patient;
 import ats.domain.Referral;
 import ats.domain.ReferralStatus;
@@ -23,10 +24,16 @@ public final class ReferralMapper {
     }
 
     public List<Referral> findAll(Map<String, Patient> patientsById) {
+        return findAll(patientsById, Map.of());
+    }
+
+    public List<Referral> findAll(Map<String, Patient> patientsById,
+                                  Map<String, HealthcareProfessional> professionalsById) {
         Objects.requireNonNull(patientsById);
+        Objects.requireNonNull(professionalsById);
         String sql = """
-                SELECT referral_id, patient_id, specialty, referring_professional_name,
-                       clinical_reason, issued_date, status
+                SELECT referral_id, patient_id, specialty, requested_professional_id,
+                       referring_professional_name, clinical_reason, issued_date, status
                 FROM referrals
                 ORDER BY referral_id
                 """;
@@ -43,10 +50,22 @@ public final class ReferralMapper {
                                     + rows.getString("referral_id"),
                             new IllegalStateException("Patient not found in loaded patients"));
                 }
+                String professionalId = rows.getString("requested_professional_id");
+                HealthcareProfessional requestedProfessional = null;
+                if (professionalId != null) {
+                    requestedProfessional = professionalsById.get(professionalId);
+                    if (requestedProfessional == null) {
+                        throw new PersistenceException(
+                                "No professional " + professionalId + " for persisted referral "
+                                        + rows.getString("referral_id"),
+                                new IllegalStateException("Professional not found in loaded professionals"));
+                    }
+                }
                 Referral referral = new Referral(
                         rows.getString("referral_id"),
                         patient,
                         rows.getString("specialty"),
+                        requestedProfessional,
                         rows.getString("referring_professional_name"),
                         rows.getString("clinical_reason"),
                         LocalDate.parse(rows.getString("issued_date")));
@@ -62,8 +81,8 @@ public final class ReferralMapper {
     public void insert(Referral referral) {
         String sql = """
                 INSERT INTO referrals(referral_id, patient_id, specialty, referring_professional_name,
-                                      clinical_reason, issued_date, status)
-                VALUES(?, ?, ?, ?, ?, ?, ?)
+                                      clinical_reason, issued_date, status, requested_professional_id)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         try (Connection connection = database.openConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -98,5 +117,10 @@ public final class ReferralMapper {
         statement.setString(5, referral.getClinicalReason());
         statement.setString(6, referral.getIssuedDate().toString());
         statement.setString(7, referral.getStatus().name());
+        if (referral.getRequestedProfessional() == null) {
+            statement.setNull(8, java.sql.Types.VARCHAR);
+        } else {
+            statement.setString(8, referral.getRequestedProfessional().getProfessionalId());
+        }
     }
 }

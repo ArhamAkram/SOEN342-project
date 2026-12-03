@@ -9,7 +9,17 @@ public enum FailureReason {
     PATIENT_NOT_FOUND("PatientNotFound"),
     SLOT_NOT_FOUND("SlotNotFound"),
     APPOINTMENT_NOT_FOUND("AppointmentNotFound"),
-    INVALID_STATUS("InvalidStatus");
+    INVALID_STATUS("InvalidStatus"),
+    // Iteration II/III: resources and waiting lists
+    RESOURCE_UNAVAILABLE("ResourceUnavailable"),
+    SERVICE_NOT_FOUND("ServiceNotFound"),
+    PROFESSIONAL_NOT_FOUND("ProfessionalNotFound"),
+    SLOT_AVAILABLE("SlotAvailable"),
+    INVALID_TARGET("InvalidTarget"),
+    ALREADY_WAITING("AlreadyWaiting"),
+    ENTRY_NOT_FOUND("EntryNotFound"),
+    // Iteration III: calendar export
+    INVALID_SELECTION("InvalidSelection");
 
     private final String contractName;
 

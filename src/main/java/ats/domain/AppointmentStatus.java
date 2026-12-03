@@ -13,6 +13,11 @@ public enum AppointmentStatus {
     CANCELLED,
     NO_SHOW;
 
+    /** True once the appointment has been confirmed and was not cancelled or missed. */
+    public boolean isBooked() {
+        return this == CONFIRMED || this == CHECKED_IN || this == IN_CONSULTATION || this == COMPLETED;
+    }
+
     /** True for statuses that occupy a time slot (A2 rule 2). */
     public boolean occupiesSlot() {
         return this == CONFIRMED || this == CHECKED_IN || this == IN_CONSULTATION;
