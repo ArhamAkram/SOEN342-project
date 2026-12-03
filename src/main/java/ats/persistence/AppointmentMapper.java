@@ -5,6 +5,7 @@ import ats.domain.AppointmentStatus;
 import ats.domain.BookingChannel;
 import ats.domain.Patient;
 import ats.domain.Referral;
+import ats.domain.ServiceType;
 import ats.domain.TimeSlot;
 
 import java.sql.Connection;
@@ -27,11 +28,21 @@ public final class AppointmentMapper {
     public List<Appointment> findAll(Map<String, Patient> patientsById,
                                      Map<String, TimeSlot> slotsById,
                                      Map<String, Referral> referralsById) {
+        return findAll(patientsById, slotsById, referralsById,
+                Map.of(ServiceType.GENERAL_CONSULTATION.getCode(), ServiceType.GENERAL_CONSULTATION));
+    }
+
+    public List<Appointment> findAll(Map<String, Patient> patientsById,
+                                     Map<String, TimeSlot> slotsById,
+                                     Map<String, Referral> referralsById,
+                                     Map<String, ServiceType> servicesByCode) {
+        Objects.requireNonNull(servicesByCode);
         Objects.requireNonNull(patientsById);
         Objects.requireNonNull(slotsById);
         Objects.requireNonNull(referralsById);
         String sql = """
-                SELECT appointment_id, patient_id, slot_id, channel, referral_id, status
+                SELECT appointment_id, patient_id, slot_id, channel, referral_id, status,
+                       service_code, additional_notes
                 FROM appointments
                 ORDER BY appointment_id
                 """;
@@ -53,7 +64,9 @@ public final class AppointmentMapper {
                         slot,
                         BookingChannel.valueOf(rows.getString("channel")),
                         referral,
-                        AppointmentStatus.valueOf(rows.getString("status"))));
+                        AppointmentStatus.valueOf(rows.getString("status")),
+                        require(servicesByCode, rows.getString("service_code"), "service type", appointmentId),
+                        rows.getString("additional_notes")));
             }
             return appointments;
         } catch (SQLException e) {
@@ -63,8 +76,9 @@ public final class AppointmentMapper {
 
     public void insert(Appointment appointment) {
         String sql = """
-                INSERT INTO appointments(appointment_id, patient_id, slot_id, channel, referral_id, status)
-                VALUES(?, ?, ?, ?, ?, ?)
+                INSERT INTO appointments(appointment_id, patient_id, slot_id, channel, referral_id, status,
+                                         service_code, additional_notes)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         try (Connection connection = database.openConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -78,6 +92,8 @@ public final class AppointmentMapper {
                 statement.setString(5, appointment.getReferral().getReferralId());
             }
             statement.setString(6, appointment.getStatus().name());
+            statement.setString(7, appointment.getServiceType().getCode());
+            statement.setString(8, appointment.getAdditionalNotes());
             statement.executeUpdate();
         } catch (SQLException e) {
             throw new PersistenceException(
@@ -86,11 +102,12 @@ public final class AppointmentMapper {
     }
 
     public void update(Appointment appointment) {
-        String sql = "UPDATE appointments SET status = ? WHERE appointment_id = ?";
+        String sql = "UPDATE appointments SET status = ?, additional_notes = ? WHERE appointment_id = ?";
         try (Connection connection = database.openConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, appointment.getStatus().name());
-            statement.setString(2, appointment.getAppointmentId());
+            statement.setString(2, appointment.getAdditionalNotes());
+            statement.setString(3, appointment.getAppointmentId());
             if (statement.executeUpdate() != 1) {
                 throw new PersistenceException(
                         "Cannot update appointment " + appointment.getAppointmentId() + ": record was not found",

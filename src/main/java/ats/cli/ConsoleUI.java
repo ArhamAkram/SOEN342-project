@@ -18,13 +18,18 @@ import java.util.Set;
 import ats.Clinic;
 import ats.controller.AvailabilityResult;
 import ats.controller.BookingException;
+import ats.controller.ExportSelection;
 import ats.controller.FailureReason;
 import ats.csv.ImportResult;
 import ats.domain.Appointment;
 import ats.domain.BookingChannel;
 import ats.domain.HealthcareProfessional;
+import ats.domain.OfferOutcome;
 import ats.domain.Patient;
+import ats.domain.RemovalReason;
+import ats.domain.ServiceType;
 import ats.domain.TimeSlot;
+import ats.domain.WaitingListEntry;
 import ats.domain.recurrence.MonthlyByDatePattern;
 import ats.domain.recurrence.MonthlyByWeekdayPattern;
 import ats.domain.recurrence.RecurrencePattern;
@@ -45,7 +50,7 @@ public class ConsoleUI {
     }
 
     public void run() {
-        out.println("Appointment Tracking System - Iteration II proof of concept");
+        out.println("Appointment Tracking System");
         out.println("Today is " + today() + ". Clinic records, appointments, referrals, and activity logs are saved between runs.");
         try {
             while (true) {
@@ -65,6 +70,15 @@ public class ConsoleUI {
                         case "10" -> recordReferral();
                         case "11" -> listProfessionals();
                         case "12" -> showActivityLog();
+                        case "13" -> registerArrival();
+                        case "14" -> startConsultation();
+                        case "15" -> completeAppointment();
+                        case "16" -> exportCalendar();
+                        case "17" -> addToWaitingList();
+                        case "18" -> showWaitingList();
+                        case "19" -> changeWaitingListPriority();
+                        case "20" -> removeFromWaitingList();
+                        case "21" -> listServicesAndResources();
                         case "0", "q", "quit", "exit" -> {
                             out.println("Goodbye.");
                             return;
@@ -98,6 +112,15 @@ public class ConsoleUI {
         out.println("10  Record a referral");
         out.println("11  List professionals");
         out.println("12  Show activity log");
+        out.println("13  Register a patient's arrival");
+        out.println("14  Start a consultation");
+        out.println("15  Complete an appointment (with additional notes)");
+        out.println("16  Export appointments to a calendar file (.ics)");
+        out.println("17  Add a patient to the waiting list");
+        out.println("18  Show the waiting list");
+        out.println("19  Change a waiting-list priority");
+        out.println("20  Remove a patient from the waiting list");
+        out.println("21  List services and resources");
         out.println(" 0  Exit");
     }
 
@@ -232,7 +255,10 @@ public class ConsoleUI {
 
         List<TimeSlot> free = freeFutureSlots(who, from, to);
         if (free.isEmpty()) {
-            out.println("No available slot for that search. (Iteration II: the patient could be added to a waiting list.)");
+            out.println("No available slot for that search.");
+            if (askOr("Add the patient to the waiting list? (y/n)", "n").toLowerCase(Locale.ROOT).startsWith("y")) {
+                addToWaitingList(patient);
+            }
             return;
         }
         printSlots(free);
@@ -242,10 +268,16 @@ public class ConsoleUI {
             return;
         }
         TimeSlot slot = free.get(pick - 1);
+        bookSlot(patient, slot, channel);
+    }
+
+    /** The request / confirm steps of UC-02, shared with a booking made from a waiting-list offer. */
+    private void bookSlot(Patient patient, TimeSlot slot, BookingChannel channel) {
+        String service = chooseService();
 
         Appointment appointment;
         try {
-            appointment = clinic.booking().requestAppointment(patient.getPatientId(), slot.getSlotId(), channel);
+            appointment = clinic.booking().requestAppointment(patient.getPatientId(), slot.getSlotId(), channel, service);
         } catch (BookingException e) {
             if (e.getReason() != FailureReason.REFERRAL_REQUIRED) {
                 throw e;
@@ -256,7 +288,7 @@ public class ConsoleUI {
                 return;
             }
             recordReferralFor(patient, slot.getProfessional().getSpecialty());
-            appointment = clinic.booking().requestAppointment(patient.getPatientId(), slot.getSlotId(), channel);
+            appointment = clinic.booking().requestAppointment(patient.getPatientId(), slot.getSlotId(), channel, service);
         }
         out.println("Requested: " + appointment);
         if (askOr("Confirm this booking? (y/n)", "y").toLowerCase(Locale.ROOT).startsWith("y")) {
@@ -280,10 +312,213 @@ public class ConsoleUI {
 
     private void cancelAppointment() {
         String id = ask("Appointment ID (e.g. A00001)");
+        Appointment appointment = clinic.getAppointments().findById(id).orElse(null);
         boolean released = clinic.booking().cancelAppointment(id);
         out.println("Cancelled " + id + "." + (released
-                ? " Its slot is available again. (Iteration II: eligible waitlisted patients would now be identified.)"
+                ? " Its slot is available again."
                 : " It was not confirmed, so no slot needed releasing."));
+        if (released && appointment != null) {
+            offerFreedSlot(appointment.getRequestedSlot());
+        }
+    }
+
+    // ---------------------------------------------------------------- visit (UC-05, UC-06)
+
+    private void registerArrival() {
+        out.println("Arrived: " + clinic.visits().registerArrival(ask("Appointment ID (e.g. A00001)")));
+    }
+
+    private void startConsultation() {
+        out.println("In consultation: " + clinic.visits().startConsultation(ask("Appointment ID (e.g. A00001)")));
+    }
+
+    private void completeAppointment() {
+        String id = ask("Appointment ID (e.g. A00001)");
+        out.println("Fees, invoices and prescriptions are not tracked by the system; record them here if needed.");
+        String notes = askOr("Additional notes (free text, blank if none)", "");
+        out.println("Completed: " + clinic.visits().completeAppointment(id, notes));
+    }
+
+    // ---------------------------------------------------------------- calendar export (UC-23)
+
+    private void exportCalendar() {
+        out.println("Export the booked appointments of: 1) a professional  2) a patient  3) a type of referral");
+        String kind = askOr("Selection", "1");
+        ExportSelection selection;
+        String value;
+        switch (kind) {
+            case "2" -> {
+                Patient patient = choosePatientOnly();
+                if (patient == null) {
+                    return;
+                }
+                selection = ExportSelection.PATIENT;
+                value = patient.getPatientId();
+            }
+            case "3" -> {
+                selection = ExportSelection.REFERRAL_TYPE;
+                value = ask("Type of referral (the specialty referred to, e.g. Cardiology)");
+            }
+            default -> {
+                HealthcareProfessional professional = chooseProfessional(false);
+                if (professional == null) {
+                    return;
+                }
+                selection = ExportSelection.PROFESSIONAL;
+                value = professional.getProfessionalId();
+            }
+        }
+        LocalDate from = askDate("From date (YYYY-MM-DD)", today());
+        Path file = Path.of(askOr("Export to file", "appointments.ics"));
+        try {
+            int n = clinic.calendarExport().exportAppointments(selection, value, from, file);
+            out.println("Exported " + n + " appointment(s) to " + file.toAbsolutePath());
+            out.println("Cancelled appointments and confidential details are left out"
+                    + (selection == ExportSelection.PATIENT ? "." : ", and so are patient names."));
+        } catch (IOException e) {
+            out.println("Could not write " + file + ": " + e.getMessage());
+        }
+    }
+
+    // ---------------------------------------------------------------- waiting list (UC-19 to UC-22)
+
+    private void addToWaitingList() {
+        Patient patient = choosePatient();
+        if (patient != null) {
+            addToWaitingList(patient);
+        }
+    }
+
+    private void addToWaitingList(Patient patient) {
+        out.println("Wait for: 1) one professional  2) any professional of a specialty");
+        String professionalId = null;
+        String specialty = null;
+        if (askOr("Target", "1").equals("2")) {
+            specialty = ask("Specialty (e.g. Cardiology)");
+        } else {
+            HealthcareProfessional professional = chooseProfessional(false);
+            if (professional == null) {
+                return;
+            }
+            professionalId = professional.getProfessionalId();
+        }
+        LocalDate earliest = askOptionalDate("Earliest date (YYYY-MM-DD, blank = any)");
+        LocalDate latest = askOptionalDate("Latest date (YYYY-MM-DD, blank = any)");
+        int priority = askInt("Priority (1 = highest)", WaitingListEntry.NORMAL_PRIORITY);
+        WaitingListEntry entry = clinic.waitingList().addToWaitingList(patient.getPatientId(), professionalId,
+                specialty, earliest, latest, priority);
+        out.println("Added to the waiting list: " + entry);
+    }
+
+    private void showWaitingList() {
+        List<WaitingListEntry> waiting = clinic.waitingList().getWaitingList(null, null);
+        if (waiting.isEmpty()) {
+            out.println("Nobody is waiting.");
+        }
+        waiting.forEach(e -> out.println("  " + e));
+    }
+
+    private void changeWaitingListPriority() {
+        String id = ask("Waiting-list entry ID (e.g. W0001)");
+        int priority = askInt("New priority (1 = highest)", WaitingListEntry.NORMAL_PRIORITY);
+        out.println("Updated: " + clinic.waitingList().changePriority(id, priority));
+    }
+
+    private void removeFromWaitingList() {
+        String id = ask("Waiting-list entry ID (e.g. W0001)");
+        out.println("Removed: " + clinic.waitingList().removeFromWaitingList(id, askRemovalReason()));
+    }
+
+    private RemovalReason askRemovalReason() {
+        out.println("Reason: 1) declined an offer  2) patient's request  3) no longer needed  4) booked elsewhere");
+        return switch (askOr("Reason", "2")) {
+            case "1" -> RemovalReason.DECLINED;
+            case "3" -> RemovalReason.NO_LONGER_NEEDED;
+            case "4" -> RemovalReason.BOOKED_ELSEWHERE;
+            default -> RemovalReason.PATIENT_REQUEST;
+        };
+    }
+
+    /** UC-20: after a cancellation, phone the eligible waitlisted patients in priority order. */
+    private void offerFreedSlot(TimeSlot slot) {
+        List<WaitingListEntry> eligible = clinic.waitingList().getEligibleEntries(slot.getSlotId());
+        if (eligible.isEmpty()) {
+            out.println("No waitlisted patient is eligible for the freed slot.");
+            return;
+        }
+        out.println(eligible.size() + " waitlisted patient(s) are eligible for " + slot + ", in priority order:");
+        eligible.forEach(e -> out.println("  " + e + "  tel. " + e.getPatient().getTelephone()));
+        for (WaitingListEntry entry : eligible) {
+            String answer = askOr("Phone " + entry.getPatient().getFullName()
+                    + ": 1) accepts  2) declines  3) no answer  0) stop offering", "0");
+            if (answer.equals("0")) {
+                return;
+            }
+            OfferOutcome outcome = switch (answer) {
+                case "1" -> OfferOutcome.ACCEPTED;
+                case "2" -> OfferOutcome.DECLINED;
+                default -> OfferOutcome.NO_ANSWER;
+            };
+            clinic.waitingList().recordOfferOutcome(entry.getEntryId(), slot.getSlotId(), outcome);
+            if (outcome == OfferOutcome.ACCEPTED) {
+                bookSlot(entry.getPatient(), slot, BookingChannel.PHONE);
+                if (slot.isBooked()) {
+                    return;
+                }
+            } else if (outcome == OfferOutcome.DECLINED
+                    && askOr("Remove this patient from the waiting list? (y/n)", "n").toLowerCase(Locale.ROOT).startsWith("y")) {
+                clinic.waitingList().removeFromWaitingList(entry.getEntryId(), RemovalReason.DECLINED);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- services and resources
+
+    private String chooseService() {
+        List<ServiceType> services = clinic.getResourceCatalog().serviceTypes();
+        for (int i = 0; i < services.size(); i++) {
+            out.printf("  %d) %s%s%n", i + 1, services.get(i).getName(), describeNeeds(services.get(i)));
+        }
+        int pick = askInt("Service", 1);
+        return services.get(pick >= 1 && pick <= services.size() ? pick - 1 : 0).getCode();
+    }
+
+    private static String describeNeeds(ServiceType service) {
+        if (service.getRequirements().isEmpty()) {
+            return "";
+        }
+        return service.getRequirements().stream()
+                .map(r -> r.quantity() + " x " + r.resourceType().getName())
+                .collect(java.util.stream.Collectors.joining(", ", " (needs ", ")"));
+    }
+
+    private void listServicesAndResources() {
+        out.println("Services:");
+        clinic.getResourceCatalog().serviceTypes().forEach(s -> out.println("  " + s + describeNeeds(s)));
+        out.println("Resource types:");
+        clinic.getResourceCatalog().resourceTypes().forEach(t -> out.println("  " + t));
+        out.println("Rooms and equipment:");
+        clinic.getResourceCatalog().resources().forEach(r -> out.println("  " + r));
+        out.println("Current allocations:");
+        if (clinic.getResourceSchedule().all().isEmpty()) {
+            out.println("  none");
+        }
+        clinic.getResourceSchedule().all().forEach(a -> out.println("  " + a + " at " + a.getSlot().getDate()
+                + " " + a.getSlot().getStart() + "-" + a.getSlot().getEnd()));
+    }
+
+    /** Finds an existing patient; never registers a new one. */
+    private Patient choosePatientOnly() {
+        List<Patient> found = clinic.booking().searchPatient(ask("Find patient by RAMQ number, telephone or name"));
+        if (found.isEmpty()) {
+            out.println("No patient found.");
+            return null;
+        }
+        for (int i = 0; i < found.size(); i++) {
+            out.printf("  %d) %s%n", i + 1, found.get(i));
+        }
+        int pick = askInt("Patient number (0 = cancel)", 1);
+        return pick >= 1 && pick <= found.size() ? found.get(pick - 1) : null;
     }
 
     private void listAppointments() {
@@ -331,8 +566,20 @@ public class ConsoleUI {
 
     private void recordReferral() {
         Patient patient = choosePatient();
-        if (patient != null) {
+        if (patient == null) {
+            return;
+        }
+        out.println("Refer to: 1) a specialty  2) one named professional");
+        if (!askOr("Referral target", "1").equals("2")) {
             recordReferralFor(patient, ask("Specialty referred to (e.g. Cardiology)"));
+            return;
+        }
+        HealthcareProfessional professional = chooseProfessional(false);
+        if (professional != null) {
+            String referrer = ask("Referring professional's name");
+            String reason = ask("Clinical reason");
+            out.println("Recorded " + clinic.booking().recordReferralToProfessional(
+                    patient.getPatientId(), professional.getProfessionalId(), referrer, reason));
         }
     }
 
@@ -344,7 +591,8 @@ public class ConsoleUI {
     }
 
     private HealthcareProfessional chooseProfessional(boolean allowNew) {
-        String text = askOr("Professional name or specialty (blank = add a new professional)", "");
+        String text = askOr(allowNew ? "Professional name or specialty (blank = add a new professional)"
+                : "Professional name or specialty", "");
         if (!text.isBlank()) {
             List<HealthcareProfessional> found = clinic.getProfessionals().search(text);
             if (!found.isEmpty()) {
@@ -418,6 +666,20 @@ public class ConsoleUI {
     private LocalDate askDate(String prompt, LocalDate fallback) {
         while (true) {
             String v = askOr(prompt, fallback.toString());
+            try {
+                return LocalDate.parse(v);
+            } catch (DateTimeParseException e) {
+                out.println("Please use the format YYYY-MM-DD.");
+            }
+        }
+    }
+
+    private LocalDate askOptionalDate(String prompt) {
+        while (true) {
+            String v = askOr(prompt, "");
+            if (v.isEmpty()) {
+                return null;
+            }
             try {
                 return LocalDate.parse(v);
             } catch (DateTimeParseException e) {

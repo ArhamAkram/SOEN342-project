@@ -6,9 +6,9 @@
 
   <groupId>ca.concordia.soen342</groupId>
   <artifactId>appointment-tracking-system</artifactId>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
   <packaging>jar</packaging>
-  <name>Appointment Tracking System (ATS) - Iteration II Proof of Concept</name>
+  <name>Appointment Tracking System (ATS)</name>
 
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
