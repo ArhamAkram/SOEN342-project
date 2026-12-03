@@ -40,6 +40,10 @@ public class Referral {
         if (!hasSpecialty && requestedProfessional == null) {
             throw new IllegalArgumentException("A referral must identify a requested specialty or professional");
         }
+        if (hasSpecialty && requestedProfessional != null
+                && !requestedProfessional.getSpecialty().equalsIgnoreCase(requestedSpecialty.trim())) {
+            throw new IllegalArgumentException("The requested professional does not practise the requested specialty");
+        }
         this.referralId = Objects.requireNonNull(referralId);
         this.patient = Objects.requireNonNull(patient);
         this.requestedProfessional = requestedProfessional;
