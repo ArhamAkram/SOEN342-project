@@ -1,7 +1,4 @@
-# SOEN342-project
 
-# SOEN 342 – Software Requirements and Deployment
-**Fall 2026 – Team Project**
 
 ## Team Information
 
